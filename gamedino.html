@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dino Run 3D</title>
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; background: #eee; }
+    canvas { display: block; margin: auto; background: #cceeff; }
+    #startScreen, #voucherScreen { position: absolute; top:0; left:0; width:100%; height:100%; background:#fff; display:flex; flex-direction:column; justify-content:center; align-items:center; }
+    #voucherScreen { display:none; text-align:center; padding:20px; }
+    input { padding:10px; margin:5px; width:200px; }
+    button { padding:10px 20px; margin-top:10px; cursor:pointer; background:#28a745; border:none; color:#fff; border-radius:5px; }
+    #hud { position:absolute; top:10px; left:10px; background:rgba(0,0,0,0.6); color:#fff; padding:10px 15px; border-radius:8px; font-size:14px; line-height:1.6; }
+    .floating-text { position:absolute; color:#ffd700; font-size:20px; font-weight:bold; animation: floatUp 1s ease-out forwards; }
+    @keyframes floatUp {
+      0% { opacity:1; transform:translateY(0); }
+      100% { opacity:0; transform:translateY(-50px); }
+    }
+    #jumpBtn { position:absolute; bottom:30px; left:50%; transform:translateX(-50%); padding:15px 30px; font-size:18px; border:none; background:#007bff; color:#fff; border-radius:8px; cursor:pointer; display:none; }
+  </style>
+</head>
+<body>
+  <div id="startScreen">
+    <h2>Game Dino Run 3D</h2>
+    <input id="playerName" placeholder="Nama" />
+    <input id="productName" placeholder="Produk yang pernah dibeli" />
+    <button onclick="startGame()">Mulai Main</button>
+  </div>
+
+  <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+  <div id="hud" style="display:none;">
+    <div>❤️ Nyawa: <span id="lives">3</span></div>
+    <div>⭐ Koin: <span id="coins">0</span></div>
+    <div>🏃 Rintangan: <span id="score">0</span>/10</div>
+    <div>📅 Hari ke: <span id="day">1</span></div>
+  </div>
+
+  <button id="jumpBtn" onclick="jumpTap()">Lompat</button>
+
+  <div id="voucherScreen">
+    <h2>🎉 Selamat!</h2>
+    <p id="voucherText"></p>
+    <p><b>Gunakan koin ini sebagai diskon belanja produk hari ini juga!</b></p>
+    <button onclick="restartGame()">Main Lagi</button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    let scene, camera, renderer, dino, obstacles = [], coins = 0, lives = 3, score = 0;
+    let gameRunning = false;
+    let day = parseInt(localStorage.getItem('day')) || 1;
+    let totalCoins = parseInt(localStorage.getItem('totalCoins')) || 0;
+
+    const canvas = document.getElementById("gameCanvas");
+
+    function startGame(){
+      let name = document.getElementById("playerName").value;
+      let product = document.getElementById("productName").value;
+      if(!name || !product){ alert("Isi Nama dan Produk!"); return; }
+      document.getElementById("startScreen").style.display="none";
+      document.getElementById("hud").style.display="block";
+      document.getElementById("jumpBtn").style.display="block";
+      document.getElementById("day").innerText = day;
+      init();
+      gameRunning = true;
+      animate();
+    }
+
+    function init(){
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(75, 800/400, 0.1, 1000);
+      renderer = new THREE.WebGLRenderer({canvas: canvas});
+      renderer.setSize(800,400);
+
+      let light = new THREE.DirectionalLight(0xffffff,1);
+      light.position.set(5,10,5);
+      scene.add(light);
+
+      let groundGeo = new THREE.PlaneGeometry(1000,100);
+      let groundMat = new THREE.MeshLambertMaterial({color:0x55aa55});
+      let ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.rotation.x = -Math.PI/2;
+      ground.position.y = -1;
+      scene.add(ground);
+
+      let dinoGeo = new THREE.BoxGeometry(1,1,1);
+      let dinoMat = new THREE.MeshLambertMaterial({color:0xaa3333});
+      dino = new THREE.Mesh(dinoGeo,dinoMat);
+      dino.position.y=0.5;
+      scene.add(dino);
+
+      camera.position.z=5;
+    }
+
+    let velocityY=0; let gravity=-0.01;
+
+    function jumpTap(){
+      if(dino.position.y<=0.51){
+        velocityY=0.2;
+      }
+    }
+
+    function spawnObstacle(){
+      let geo=new THREE.BoxGeometry(1,1,1);
+      let mat=new THREE.MeshLambertMaterial({color:0x3333aa});
+      let obs=new THREE.Mesh(geo,mat);
+      obs.position.set(10,0.5,0);
+      scene.add(obs);
+      obstacles.push(obs);
+    }
+
+    function animate(){
+      if(!gameRunning) return;
+      requestAnimationFrame(animate);
+
+      if(Math.random()<0.02 && obstacles.length<10){
+        spawnObstacle();
+      }
+
+      obstacles.forEach((obs,i)=>{
+        obs.position.x-=0.07; // lebih lambat agar mudah
+        if(obs.position.x<-5){
+          // hanya dapat koin jika tidak tabrakan
+          if(!obs.hit && score<10){
+            score++;
+            coins+=250;
+            updateHUD();
+            showFloatingText("+250");
+          }
+          scene.remove(obs);
+          obstacles.splice(i,1);
+        }
+        if(Math.abs(obs.position.x-dino.position.x)<0.5 && Math.abs(dino.position.y-obs.position.y)<0.5){
+          lives--;
+          obs.hit = true; // tandai tabrakan sehingga tidak dapat koin
+          updateHUD();
+          scene.remove(obs);
+          obstacles.splice(i,1);
+          if(lives<=0){ endGame(); }
+        }
+      });
+
+      velocityY+=gravity;
+      dino.position.y+=velocityY;
+      if(dino.position.y<0.5){dino.position.y=0.5; velocityY=0;}
+
+      renderer.render(scene,camera);
+
+      if(score>=10){
+        endGame();
+      }
+    }
+
+    function updateHUD(){
+      document.getElementById("lives").innerText = lives;
+      document.getElementById("coins").innerText = coins;
+      document.getElementById("score").innerText = score;
+    }
+
+    function showFloatingText(text){
+      let div = document.createElement("div");
+      div.className = "floating-text";
+      div.innerText = text;
+      div.style.left = (canvas.offsetLeft + canvas.width/2 - 20) + "px";
+      div.style.top = (canvas.offsetTop + 100) + "px";
+      document.body.appendChild(div);
+      setTimeout(()=>{ div.remove(); },1000);
+    }
+
+    function endGame(){
+      gameRunning=false;
+      totalCoins += coins;
+      if(day>=7){
+        document.getElementById("voucherScreen").style.display="flex";
+        document.getElementById("voucherText").innerText=`Selamat, anda berhak mendapatkan koin sejumlah ${totalCoins} yang bisa ditukarkan sebagai diskon pembelian produk hari ini! 🛒 Jangan sampai hangus!`;
+        localStorage.setItem('day',1);
+        localStorage.setItem('totalCoins',0);
+      } else {
+        day++;
+        localStorage.setItem('day',day);
+        localStorage.setItem('totalCoins',totalCoins);
+        alert(`Game selesai! Hari ${day-1} → Koin hari ini: ${coins}, Total koin: ${totalCoins}`);
+        location.reload();
+      }
+    }
+
+    function restartGame(){
+      location.reload();
+    }
+  </script>
+</body>
+</html>
